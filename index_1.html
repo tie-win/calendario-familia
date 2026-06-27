@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendario Familiar SUMMER</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.38.0"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { 
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0; 
+      background: linear-gradient(135deg, #c60c30 0%, #ffcc00 50%, #c60c30 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    
+    .app-container { max-width: 1600px; margin: 0 auto; }
+    
+    .sync-indicator {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      padding: 10px 16px;
+      background: white;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+      z-index: 100;
+    }
+    
+    .sync-dot { width: 8px; height: 8px; border-radius: 50%; animation: pulse 2s infinite; }
+    .sync-dot.connected { background: #1D9E75; }
+    .sync-dot.disconnected { background: #e74c3c; animation: none; }
+    
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    
+    .main-grid { display: grid; grid-template-columns: 1fr 2.5fr 1fr; gap: 20px; }
+    
+    .cuestiones-panel, .calendar-panel, .ubicacion-panel {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .panel-title { font-size: 18px; font-weight: 800; margin: 0 0 20px 0; color: #333; }
+    
+    .add-cuestion-form { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 2px solid #e8eaf6; }
+    .form-row { display: flex; gap: 10px; }
+    
+    .add-cuestion-input, .ubicacion-input {
+      flex: 1;
+      padding: 12px 14px;
+      border: 2px solid #e8eaf6;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    
+    .add-cuestion-input:focus, .ubicacion-input:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1); }
+    
+    .icon-selector { width: 50px; height: 50px; border: 2px solid #e8eaf6; border-radius: 8px; padding: 0; background: white; cursor: pointer; font-size: 24px; }
+    .icon-selector:hover { border-color: #667eea; }
+    
+    .add-cuestion-btn {
+      padding: 12px 16px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    
+    .add-cuestion-btn:hover { transform: translateY(-2px); }
+    
+    .icon-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+    .icon-option { aspect-ratio: 1; border: 2px solid #e8eaf6; background: white; border-radius: 8px; cursor: pointer; font-size: 24px; display: flex; align-items: center; justify-content: center; }
+    .icon-option:hover { border-color: #667eea; }
+    .icon-option.selected { background: #667eea; border-color: #667eea; }
+    
+    .cuestiones-list { display: flex; flex-direction: column; gap: 12px; }
+    
+    .cuestion-item {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 14px;
+      background: #f8f9fa;
+      border-radius: 10px;
+      border-left: 4px solid #667eea;
+    }
+    
+    .cuestion-item.completed { background: #e8f5e9; border-left-color: #4caf50; opacity: 0.7; }
+    .cuestion-header { display: flex; gap: 10px; align-items: flex-start; }
+    .cuestion-item input[type="checkbox"] { width: 20px; height: 20px; margin-top: 2px; cursor: pointer; flex-shrink: 0; accent-color: #667eea; }
+    .cuestion-icon { font-size: 20px; flex-shrink: 0; }
+    .cuestion-content { flex: 1; }
+    .cuestion-text { font-size: 14px; color: #333; margin: 0; font-weight: 600; }
+    .cuestion-item.completed .cuestion-text { text-decoration: line-through; color: #999; }
+    
+    .cuestion-response-input { width: 100%; padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 12px; margin-top: 6px; }
+    .cuestion-response-input:focus { outline: none; border-color: #667eea; }
+    
+    .cuestion-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .cuestion-btn { padding: 4px 8px; border: none; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 600; color: white; }
+    .cuestion-personas { background: #667eea; }
+    .cuestion-personas:hover { background: #764ba2; }
+    .cuestion-delete { background: #e74c3c; }
+    .cuestion-delete:hover { background: #c0392b; }
+    
+    .personas-display { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .persona-badge { background: #667eea; color: white; padding: 3px 8px; border-radius: 12px; font-weight: 600; font-size: 10px; }
+    
+    .empty-cuestiones { text-align: center; color: #999; padding: 20px; font-size: 12px; }
+    
+    .calendar-panel { padding: 32px; }
+    .calendar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 32px; }
+    
+    .month-year {
+      font-size: 48px;
+      font-weight: 800;
+      margin: 0;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    
+    .nav-buttons { display: flex; gap: 10px; }
+    .nav-btn { width: 40px; height: 40px; border: 2px solid #667eea; background: white; cursor: pointer; font-size: 16px; font-weight: bold; border-radius: 8px; color: #667eea; }
+    .nav-btn:hover { background: #667eea; color: white; }
+    
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    
+    .day-header { text-align: center; font-size: 11px; font-weight: 700; color: #667eea; padding: 12px 0; text-transform: uppercase; }
+    
+    .calendar-cell {
+      background: #f8f9fa;
+      border-radius: 10px;
+      padding: 12px;
+      min-height: 100px;
+      border: 2px solid #e8eaf6;
+      cursor: pointer;
+      transition: all 0.3s;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      user-select: none;
+    }
+    
+    .calendar-cell:hover { border-color: #667eea; }
+    .calendar-cell.selected { background: #667eea; color: white; }
+    .calendar-cell.selected .day-num { color: white; }
+    .calendar-cell.selecting { background: #ddd; }
+    
+    .day-num { font-size: 18px; font-weight: 700; color: #333; }
+    .day-actividades { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    
+    .activity-tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 4px;
+      color: white;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .ubicacion-panel { height: fit-content; }
+    .ubicacion-title { font-size: 16px; font-weight: 700; margin: 0 0 16px 0; color: #333; }
+    .ubicacion-input-wrapper { margin-bottom: 20px; }
+    
+    .ubicacion-button {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 8px;
+      color: white;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: grab;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 25px rgba(198, 12, 48, 0.3);
+    }
+    
+    .ubicacion-button:hover { opacity: 0.9; }
+    .info-text { font-size: 11px; color: #999; text-align: center; padding: 12px; background: #f8f9fa; border-radius: 8px; margin-top: auto; }
+    
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    
+    .modal-overlay.active { display: flex; }
+    
+    .modal {
+      background: white;
+      width: 100%;
+      max-width: 500px;
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      overflow: hidden;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    
+    .modal-header {
+      padding: 24px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+    }
+    
+    .modal-header h2 { margin: 0; font-size: 24px; }
+    .modal-close { background: rgba(255, 255, 255, 0.2); color: white; border: none; width: 40px; height: 40px; font-size: 20px; cursor: pointer; border-radius: 8px; }
+    .modal-close:hover { background: rgba(255, 255, 255, 0.3); }
+    
+    .modal-content { padding: 24px; }
+    
+    .activity-form { display: flex; gap: 8px; margin-bottom: 16px; }
+    .activity-input { flex: 1; padding: 10px 12px; border: 2px solid #e8eaf6; border-radius: 8px; font-size: 12px; }
+    .activity-input:focus { outline: none; border-color: #667eea; }
+    
+    .activity-color-picker { width: 40px; height: 40px; border: 2px solid #e8eaf6; border-radius: 8px; cursor: pointer; padding: 0; background: white; }
+    
+    .add-activity-btn { width: 40px; height: 40px; padding: 0; background: #667eea; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 16px; }
+    .add-activity-btn:hover { background: #764ba2; }
+    
+    .activities-list { display: flex; flex-direction: column; gap: 10px; }
+    
+    .activity-item {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      padding: 12px;
+      background: #f8f9fa;
+      border-radius: 8px;
+      border-left: 4px solid;
+    }
+    
+    .activity-item-text { flex: 1; font-size: 13px; color: #333; }
+    .activity-item-delete { background: none; border: none; color: #ccc; cursor: pointer; font-size: 14px; }
+    .activity-item-delete:hover { color: #e74c3c; }
+    
+    .empty-activities { text-align: center; color: #999; padding: 20px; font-size: 12px; }
+    
+    .personas-modal {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      z-index: 2000;
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 300px;
+      max-height: 80vh;
+      overflow-y: auto;
+    }
+    
+    .personas-modal.active { display: flex; }
+    .personas-modal h3 { margin: 0; font-size: 16px; }
+    
+    .personas-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+    .persona-checkbox { display: flex; gap: 8px; align-items: center; padding: 8px; background: #f8f9fa; border-radius: 6px; cursor: pointer; }
+    .persona-checkbox input { cursor: pointer; }
+    
+    .personas-modal-buttons { display: flex; gap: 8px; margin-top: 10px; }
+    .personas-modal-buttons button { flex: 1; padding: 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    
+    .btn-confirm { background: #667eea; color: white; }
+    .btn-confirm:hover { background: #764ba2; }
+    .btn-cancel { background: #ddd; color: #333; }
+    .btn-cancel:hover { background: #ccc; }
+
+    .selected-days-info {
+      background: #e3f2fd;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 12px;
+      color: #333;
+    }
+
+    .selected-days-info strong { color: #667eea; }
+
+    .activity-type-selector {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+      border-bottom: 2px solid #e8eaf6;
+      padding-bottom: 16px;
+    }
+
+    .type-btn {
+      flex: 1;
+      padding: 10px;
+      border: 2px solid #e8eaf6;
+      background: white;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 12px;
+      transition: all 0.2s;
+    }
+
+    .type-btn:hover { border-color: #667eea; }
+    .type-btn.active { background: #667eea; color: white; border-color: #667eea; }
+
+    @media (max-width: 1200px) { .main-grid { grid-template-columns: 1fr; gap: 16px; } }
+    @media (max-width: 768px) { body { padding: 12px; } .main-grid { grid-template-columns: 1fr; } .month-year { font-size: 20px; } .calendar-cell { min-height: 50px; padding: 4px; } }
+  </style>
+</head>
+<body>
+
+<div class="sync-indicator" id="syncIndicator">
+  <div class="sync-dot disconnected" id="syncDot"></div>
+  <span id="syncText">Conectando...</span>
+</div>
+
+<div class="app-container">
+  <div class="main-grid">
+    <div class="cuestiones-panel">
+      <h2 class="panel-title">📋 CUESTIONES<br>A RESOLVER</h2>
+      
+      <div class="add-cuestion-form">
+        <div class="form-row">
+          <input type="text" class="add-cuestion-input" id="newCuestionInput" placeholder="Nueva cuestión..." onkeypress="if(event.key==='Enter') addCuestion()">
+          <button class="icon-selector" id="selectedIconBtn" onclick="toggleIconGrid()">📌</button>
+        </div>
+        
+        <div class="icon-grid" id="iconGrid" style="display: none;">
+          <button class="icon-option selected" onclick="selectIcon(this, '📌')">📌</button>
+          <button class="icon-option" onclick="selectIcon(this, '✈️')">✈️</button>
+          <button class="icon-option" onclick="selectIcon(this, '🏖️')">🏖️</button>
+          <button class="icon-option" onclick="selectIcon(this, '🎫')">🎫</button>
+          <button class="icon-option" onclick="selectIcon(this, '🚗')">🚗</button>
+          <button class="icon-option" onclick="selectIcon(this, '🏨')">🏨</button>
+          <button class="icon-option" onclick="selectIcon(this, '👜')">👜</button>
+          <button class="icon-option" onclick="selectIcon(this, '💳')">💳</button>
+          <button class="icon-option" onclick="selectIcon(this, '📱')">📱</button>
+          <button class="icon-option" onclick="selectIcon(this, '🎒')">🎒</button>
+        </div>
+        
+        <button class="add-cuestion-btn" onclick="addCuestion()">Añadir cuestión</button>
+      </div>
+      
+      <div class="cuestiones-list" id="cuestionesList">
+        <div class="empty-cuestiones">Sin cuestiones</div>
+      </div>
+    </div>
+
+    <div class="calendar-panel">
+      <div class="calendar-header">
+        <h1 class="month-year" id="monthYear">JULIO 2026</h1>
+        <div class="nav-buttons">
+          <button class="nav-btn" onclick="prevMonth()">&larr;</button>
+          <button class="nav-btn" onclick="nextMonth()">&rarr;</button>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: #999; margin-bottom: 16px; text-align: center;">💡 Arrastra para seleccionar varios días</div>
+      <div class="calendar-grid" id="calendarGrid"></div>
+    </div>
+
+    <div class="ubicacion-panel">
+      <h3 class="ubicacion-title">¿Dónde estaré?</h3>
+      
+      <div class="ubicacion-input-wrapper">
+        <input type="text" class="ubicacion-input" id="ubicacionText" placeholder="Ej: Playa, Madrid, Casa..." value="Ubicación" onkeyup="onUbicacionInput()">
+      </div>
+      
+      <button class="ubicacion-button" id="ubicacionButton" style="background-color: #667eea;" draggable="true" ondragstart="handleDragStart(event)" ondragend="handleDragEnd()">Ubicación</button>
+      
+      <div class="info-text">
+        💡 Arrastra o selecciona días
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modalTitle"></h2>
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+    </div>
+    <div class="modal-content">
+      <div class="selected-days-info" id="selectedDaysInfo"></div>
+
+      <div class="activity-type-selector">
+        <button class="type-btn active" id="typeActivityBtn" onclick="selectActivityType('activity')">📝 Actividad</button>
+        <button class="type-btn" id="typeUbicacionBtn" onclick="selectActivityType('ubicacion')">📍 Ubicación</button>
+      </div>
+
+      <div id="activitySection">
+        <div class="activity-form">
+          <input type="text" class="activity-input" id="activityInput" placeholder="Nueva actividad...">
+          <input type="color" class="activity-color-picker" id="activityColor" value="#667eea">
+          <button class="add-activity-btn" onclick="addActivityToModal()">+</button>
+        </div>
+        <div class="activities-list" id="activitiesList"></div>
+      </div>
+
+      <div id="ubicacionSection" style="display: none;">
+        <div style="padding: 16px; background: #f8f9fa; border-radius: 8px;">
+          <p style="margin: 0 0 10px 0; font-size: 12px; color: #666;">Ubicación seleccionada:</p>
+          <p style="margin: 0; font-size: 14px; font-weight: 600; color: #333;" id="ubicacionSelected">Ubicación</p>
+        </div>
+      </div>
+
+      <button class="add-cuestion-btn" style="margin-top: 16px;" onclick="confirmMultiDay()">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<div class="personas-modal" id="personasModal">
+  <h3 id="personasModalTitle">Selecciona personas</h3>
+  <div class="personas-grid" id="personasGrid"></div>
+  <div class="personas-modal-buttons">
+    <button class="btn-confirm" onclick="confirmPersonas()">Confirmar</button>
+    <button class="btn-cancel" onclick="cancelPersonas()">Cancelar</button>
+  </div>
+</div>
+
+<script>
+  const monthNames = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+  const dayNames = ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO', 'DOMINGO'];
+  const personas = ['Antonio Dad', 'Cristina', 'Andi', 'Lola', 'Antonio Jr'];
+  
+  let currentMonth = 6;
+  let currentYear = 2026;
+  let cuestiones = [];
+  let actividades = {};
+  let selectedIcon = '📌';
+  let supabase = null;
+  let isConnected = false;
+  let personasContext = null;
+  let selectedPersonas = [];
+  let isSelecting = false;
+  let selectionStart = null;
+  let selectedDays = [];
+  let isDraggingUbicacion = false;
+  let activityType = 'activity';
+  let pendingActivity = null;
+
+  document.addEventListener('mousedown', (e) => {
+    const cell = e.target.closest('.calendar-cell');
+    if (cell && e.button === 0) {
+      isSelecting = true;
+      selectionStart = parseInt(cell.dataset.day);
+      selectedDays = [selectionStart];
+      updateCalendarSelection();
+    }
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isSelecting || !selectionStart) return;
+    
+    const cell = e.target.closest('.calendar-cell');
+    if (!cell) return;
+    
+    const day = parseInt(cell.dataset.day);
+    if (!day) return;
+    
+    const start = Math.min(selectionStart, day);
+    const end = Math.max(selectionStart, day);
+    
+    selectedDays = [];
+    for (let d = start; d <= end; d++) {
+      selectedDays.push(d);
+    }
+    
+    updateCalendarSelection();
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isSelecting && selectedDays.length > 0) {
+      isSelecting = false;
+      selectionStart = null;
+      openMultiDayModal();
+    }
+    isSelecting = false;
+    selectionStart = null;
+  });
+
+  function updateCalendarSelection() {
+    const cells = document.querySelectorAll('.calendar-cell');
+    cells.forEach(c => {
+      const day = parseInt(c.dataset.day);
+      if (selectedDays.includes(day)) {
+        c.classList.add('selecting');
+      } else {
+        c.classList.remove('selecting');
+      }
+    });
+  }
+
+  function openMultiDayModal() {
+    activityType = 'activity';
+    document.getElementById('typeActivityBtn').classList.add('active');
+    document.getElementById('typeUbicacionBtn').classList.remove('active');
+    document.getElementById('activitySection').style.display = 'block';
+    document.getElementById('ubicacionSection').style.display = 'none';
+    
+    const daysText = selectedDays.length === 1 ? `${selectedDays[0]}` : `${selectedDays[0]} - ${selectedDays[selectedDays.length - 1]}`;
+    document.getElementById('modalTitle').textContent = `${monthNames[currentMonth]} (${selectedDays.length} días)`;
+    document.getElementById('selectedDaysInfo').innerHTML = `<strong>Días seleccionados:</strong> ${daysText}`;
+    document.getElementById('activitiesList').innerHTML = '';
+    document.getElementById('activityInput').value = '';
+    
+    document.getElementById('modalOverlay').classList.add('active');
+  }
+
+  function selectActivityType(type) {
+    activityType = type;
+    document.getElementById('typeActivityBtn').classList.toggle('active', type === 'activity');
+    document.getElementById('typeUbicacionBtn').classList.toggle('active', type === 'ubicacion');
+    document.getElementById('activitySection').style.display = type === 'activity' ? 'block' : 'none';
+    document.getElementById('ubicacionSection').style.display = type === 'ubicacion' ? 'block' : 'none';
+    
+    if (type === 'ubicacion') {
+      document.getElementById('ubicacionSelected').textContent = document.getElementById('ubicacionText').value || 'Ubicación';
+    }
+  }
+
+  function addActivityToModal() {
+    const input = document.getElementById('activityInput');
+    const color = document.getElementById('activityColor').value;
+    
+    if (input.value.trim()) {
+      pendingActivity = { text: input.value.trim(), color };
+      input.value = '';
+      personasContext = { type: 'multiday' };
+      showPersonasModal('¿Quién participará?');
+    }
+  }
+
+  function confirmMultiDay() {
+    if (activityType === 'activity' && !pendingActivity) {
+      alert('Añade una actividad primero');
+      return;
+    }
+    
+    if (activityType === 'ubicacion') {
+      const text = document.getElementById('ubicacionText').value || 'Ubicación';
+      pendingActivity = { text, color: '#667eea' };
+    }
+    
+    // Crear la actividad en todos los días seleccionados con las personas
+    selectedDays.forEach(day => {
+      addActivityToSupabase(day, currentMonth, currentYear, pendingActivity.text, pendingActivity.color, selectedPersonas);
+    });
+    
+    closeModal();
+    selectedDays = [];
+    selectedPersonas = [];
+    pendingActivity = null;
+    updateCalendarSelection();
+  }
+
+  function closeModal() {
+    document.getElementById('modalOverlay').classList.remove('active');
+    selectedDays = [];
+  }
+
+  async function initSupabase() {
+    const SUPABASE_URL = 'https://qsjxafqviszegbcxgktm.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_mYQUi-v3SiTvbkbcKvwFtg_iYbOKmCB';
+    
+    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    
+    try {
+      const { data, error } = await supabase.from('cuestiones').select('count');
+      if (!error) {
+        isConnected = true;
+        updateSyncStatus(true);
+        loadDataFromSupabase();
+      }
+    } catch (e) {
+      updateSyncStatus(false);
+    }
+  }
+
+  function updateSyncStatus(connected) {
+    const dot = document.getElementById('syncDot');
+    const text = document.getElementById('syncText');
+    if (connected) {
+      dot.classList.add('connected');
+      dot.classList.remove('disconnected');
+      text.textContent = 'Sincronizado';
+    } else {
+      dot.classList.remove('connected');
+      dot.classList.add('disconnected');
+      text.textContent = 'Desconectado';
+    }
+  }
+
+  async function loadDataFromSupabase() {
+    if (!supabase) return;
+    
+    try {
+      const { data: cuestionesData } = await supabase.from('cuestiones').select('*').order('created_at', { ascending: false });
+      cuestiones = cuestionesData || [];
+
+      const { data: actividadesData } = await supabase.from('actividades').select('*').order('created_at', { ascending: true });
+      actividades = {};
+      actividadesData?.forEach(act => {
+        const key = `${act.year}-${act.month}-${act.day}`;
+        if (!actividades[key]) actividades[key] = [];
+        actividades[key].push(act);
+      });
+
+      renderAll();
+
+      supabase.channel('cuestiones').on('postgres_changes', { event: '*', schema: 'public', table: 'cuestiones' }, () => loadDataFromSupabase()).subscribe();
+      supabase.channel('actividades').on('postgres_changes', { event: '*', schema: 'public', table: 'actividades' }, () => loadDataFromSupabase()).subscribe();
+    } catch (error) {}
+  }
+
+  async function addCuestionToSupabase() {
+    const input = document.getElementById('newCuestionInput');
+    if (!input.value.trim() || !supabase) return;
+
+    try {
+      await supabase.from('cuestiones').insert([{
+        text: input.value.trim(),
+        icon: selectedIcon,
+        completed: false,
+        response: '',
+        assigned_to: []
+      }]);
+      input.value = '';
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  async function updateCuestionResponse(id, response) {
+    if (!supabase) return;
+    try {
+      await supabase.from('cuestiones').update({ response }).eq('id', id);
+    } catch (e) {}
+  }
+
+  async function toggleCuestionCompleted(id, completed) {
+    if (!supabase) return;
+    try {
+      await supabase.from('cuestiones').update({ completed: !completed }).eq('id', id);
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  async function updateCuestionPersonas(id, assignedTo) {
+    if (!supabase) return;
+    try {
+      await supabase.from('cuestiones').update({ assigned_to: assignedTo }).eq('id', id);
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  async function deleteCuestionFromSupabase(id) {
+    if (!supabase) return;
+    try {
+      await supabase.from('cuestiones').delete().eq('id', id);
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  async function addActivityToSupabase(day, month, year, text, color, assignedTo = []) {
+    if (!supabase) return;
+    try {
+      await supabase.from('actividades').insert([{
+        day, month, year, text, color,
+        assigned_to: assignedTo
+      }]);
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  async function deleteActivityFromSupabase(id) {
+    if (!supabase) return;
+    try {
+      await supabase.from('actividades').delete().eq('id', id);
+      loadDataFromSupabase();
+    } catch (e) {}
+  }
+
+  function renderAll() {
+    renderCalendar();
+    renderCuestiones();
+  }
+
+  function renderCalendar() {
+    const monthYear = document.getElementById('monthYear');
+    const grid = document.getElementById('calendarGrid');
+    grid.innerHTML = '';
+    
+    monthYear.textContent = monthNames[currentMonth] + ' ' + currentYear;
+    
+    dayNames.forEach(day => {
+      const header = document.createElement('div');
+      header.className = 'day-header';
+      header.textContent = day.substring(0, 3);
+      grid.appendChild(header);
+    });
+
+    const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const firstDay = new Date(currentYear, currentMonth, 1).getDay();
+    const firstDayAdjusted = firstDay === 0 ? 6 : firstDay - 1;
+
+    for (let i = 0; i < firstDayAdjusted; i++) {
+      grid.appendChild(document.createElement('div'));
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const cell = document.createElement('div');
+      cell.className = 'calendar-cell';
+      cell.dataset.day = day;
+      
+      cell.ondrop = (e) => handleDrop(e, day);
+      cell.ondragover = (e) => e.preventDefault();
+
+      const dayNum = document.createElement('div');
+      dayNum.className = 'day-num';
+      dayNum.textContent = day;
+      cell.appendChild(dayNum);
+
+      const activContainer = document.createElement('div');
+      activContainer.className = 'day-actividades';
+
+      const key = `${currentYear}-${currentMonth}-${day}`;
+      const dayActivities = actividades[key] || [];
+      
+      dayActivities.forEach(act => {
+        const tag = document.createElement('div');
+        tag.className = 'activity-tag';
+        tag.textContent = act.text;
+        tag.style.backgroundColor = act.color;
+        activContainer.appendChild(tag);
+      });
+
+      cell.appendChild(activContainer);
+      grid.appendChild(cell);
+    }
+  }
+
+  function handleDragStart(e) {
+    isDraggingUbicacion = true;
+  }
+
+  function handleDrop(e, day) {
+    e.preventDefault();
+    if (isDraggingUbicacion) {
+      selectedDays = [day];
+      activityType = 'ubicacion';
+      openMultiDayModal();
+      selectActivityType('ubicacion');
+    }
+    isDraggingUbicacion = false;
+  }
+
+  function handleDragEnd() {
+    isDraggingUbicacion = false;
+  }
+
+  function toggleIconGrid() {
+    const grid = document.getElementById('iconGrid');
+    grid.style.display = grid.style.display === 'none' ? 'grid' : 'none';
+  }
+
+  function selectIcon(btn, icon) {
+    document.querySelectorAll('.icon-option').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    selectedIcon = icon;
+    document.getElementById('selectedIconBtn').textContent = icon;
+    document.getElementById('iconGrid').style.display = 'none';
+  }
+
+  function showPersonasModal(title) {
+    document.getElementById('personasModalTitle').textContent = title;
+    const grid = document.getElementById('personasGrid');
+    grid.innerHTML = personas.map(p => `
+      <label class="persona-checkbox">
+        <input type="checkbox" value="${p}" ${selectedPersonas.includes(p) ? 'checked' : ''} onchange="togglePersona('${p}')">
+        <span>${p}</span>
+      </label>
+    `).join('');
+    document.getElementById('personasModal').classList.add('active');
+  }
+
+  function togglePersona(persona) {
+    if (selectedPersonas.includes(persona)) {
+      selectedPersonas = selectedPersonas.filter(p => p !== persona);
+    } else {
+      selectedPersonas.push(persona);
+    }
+  }
+
+  function confirmPersonas() {
+    document.getElementById('personasModal').classList.remove('active');
+    if (personasContext?.type === 'multiday') {
+      // Las personas se asignarán cuando confirme en el modal principal
+    }
+  }
+
+  function cancelPersonas() {
+    document.getElementById('personasModal').classList.remove('active');
+    selectedPersonas = [];
+  }
+
+  function editCuestionPersonas(id, current) {
+    personasContext = { type: 'cuestion', id };
+    selectedPersonas = [...current];
+    showPersonasModal('Selecciona personas');
+  }
+
+  function onUbicacionInput() {
+    updateUbicacionButton();
+  }
+
+  function updateUbicacionButton() {
+    const text = document.getElementById('ubicacionText').value || 'Ubicación';
+    document.getElementById('ubicacionButton').textContent = text;
+  }
+
+  function renderCuestiones() {
+    const list = document.getElementById('cuestionesList');
+    
+    if (cuestiones.length === 0) {
+      list.innerHTML = '<div class="empty-cuestiones">Sin cuestiones</div>';
+      return;
+    }
+    
+    list.innerHTML = cuestiones.map(c => `
+      <div class="cuestion-item ${c.completed ? 'completed' : ''}">
+        <div class="cuestion-header">
+          <input type="checkbox" ${c.completed ? 'checked' : ''} onchange="toggleCuestionCompleted(${c.id}, ${c.completed})">
+          <span class="cuestion-icon">${c.icon}</span>
+          <div class="cuestion-content">
+            <p class="cuestion-text">${c.text}</p>
+            <input type="text" class="cuestion-response-input" placeholder="Respuesta..." value="${c.response || ''}" onchange="updateCuestionResponse(${c.id}, this.value)">
+            <div class="personas-display">
+              ${c.assigned_to?.map(p => `<span class="persona-badge">${p}</span>`).join('') || ''}
+            </div>
+          </div>
+        </div>
+        <div class="cuestion-actions">
+          <button class="cuestion-btn cuestion-personas" onclick="editCuestionPersonas(${c.id}, ${JSON.stringify(c.assigned_to || []).replace(/"/g, '&quot;')})">👥</button>
+          <button class="cuestion-btn cuestion-delete" onclick="deleteCuestionFromSupabase(${c.id})">🗑️</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function addCuestion() {
+    addCuestionToSupabase();
+  }
+
+  function prevMonth() {
+    currentMonth--;
+    if (currentMonth < 0) { currentMonth = 11; currentYear--; }
+    renderCalendar();
+  }
+
+  function nextMonth() {
+    currentMonth++;
+    if (currentMonth > 11) { currentMonth = 0; currentYear++; }
+    renderCalendar();
+  }
+
+  document.getElementById('modalOverlay').addEventListener('click', (e) => {
+    if (e.target === document.getElementById('modalOverlay')) closeModal();
+  });
+
+  updateUbicacionButton();
+  renderCalendar();
+  renderCuestiones();
+  initSupabase();
+</script>
+
+</body>
+</html>
